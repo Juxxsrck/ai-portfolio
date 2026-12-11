@@ -9,8 +9,10 @@ requires-python = ">=3.13"
 dependencies = [
     "anthropic>=2.20.0",
     "fastapi>=0.167.0",
+    "numpy>=2.5.5",
     "ollama>=0.6.5",
     "pydantic>=2.14.4",
+    "pypdf>=7.3.1",
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.56.0",
 ]
@@ -24,6 +26,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "fpdf2>=2.9.0",
     "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]

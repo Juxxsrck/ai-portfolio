@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat with your PDFs</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e3e0; --accent:#2f5bea; --ok:#2e7d32; --warn:#b26a00; --err:#c62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1e1e21; --ink:#ececee; --muted:#9a9aa0; --line:#2e2e33; --accent:#7b9bff; --ok:#66bb6a; --warn:#ffb74d; --err:#ef5350; } }
+  * { box-sizing:border-box } body { margin:0; font:15px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink) }
+  main { max-width:860px; margin:0 auto; padding:32px 16px }
+  h1 { margin:0 0 4px; font-size:24px } .sub { color:var(--muted); margin:0 0 24px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px }
+  input[type=text] { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; font:inherit }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer }
+  button:disabled { opacity:.5; cursor:wait } .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+  .chip { font-size:12px; padding:4px 10px; border-radius:99px; border:1px solid var(--line); cursor:pointer; background:transparent; color:var(--ink); font-weight:400 }
+  .muted { color:var(--muted); font-size:13px } .err { color:var(--err) }
+  .docs { list-style:none; padding:0; margin:8px 0 12px } .docs li { padding:4px 0; border-bottom:1px solid var(--line); font-size:14px }
+  .answer { font-size:16px; margin:0 0 12px } .refused { color:var(--muted); font-style:italic }
+  .cit { border-left:3px solid var(--line); padding:6px 12px; margin:8px 0; font-size:14px }
+  .cit.ok { border-color:var(--ok) } .cit.bad { border-color:var(--warn) }
+  .cit a { color:var(--accent); font-weight:600; text-decoration:none } .tag { font-size:12px; margin-left:6px }
+  .ok-t { color:var(--ok) } .bad-t { color:var(--warn) }
+  details { margin-top:10px } summary { cursor:pointer; color:var(--muted); font-size:13px }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chat with your PDFs</h1>
+  <p class="sub">Ask questions about your documents. Every answer cites the document and page, and each quote is checked against the source. If the answer isn't in the documents, it says so. <span id="model" class="muted"></span></p>
+
+  <div class="card">
+    <div class="row">
+      <input id="q" type="text" placeholder="e.g. ¿Cuántos días de vacaciones tengo? / How long is the tent warranty?">
+      <button id="ask">Ask</button>
+    </div>
+    <div class="row" style="margin-top:10px" id="examples"></div>
+  </div>
+
+  <div class="card" id="out" hidden></div>
+
+  <div class="card">
+    <strong>Documents</strong>
+    <ul class="docs" id="docs"></ul>
+    <div class="row">
+      <input id="file" type="file" accept="application/pdf">
+      <button id="up">Upload &amp; index</button>
+      <span id="upmsg" class="muted"></span>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fileUrl = (doc, page) => `/api/documents/${encodeURIComponent(doc)}/file#page=${page}`;
+const EXAMPLES = ["¿Me reembolsan una cerveza en un viaje de trabajo?", "Do you ship to Peru?",
+  "¿Qué día es obligatorio ir a la oficina?", "What is the CEO's salary?"];
+EXAMPLES.forEach(t => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = t;
+  b.onclick = () => { $('q').value = t; ask(); }; $('examples').append(b); });
+
+async function loadDocs() {
+  const docs = await (await fetch('/api/documents')).json();
+  $('docs').innerHTML = docs.length ? docs.map(d =>
+    `<li><a href="${fileUrl(d.doc, 1)}" target="_blank">${esc(d.doc)}</a> <span class="muted">· ${d.pages} pages</span></li>`).join('')
+    : '<li class="muted">No documents yet — upload a PDF.</li>';
+}
+
+async function ask() {
+  const question = $('q').value.trim(); if (question.length < 3) return;
+  $('ask').disabled = true; $('out').hidden = false; $('out').innerHTML = '<span class="muted">Searching and reading…</span>';
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({question})});
+    const a = await r.json(); if (!r.ok) throw new Error(a.detail || r.status);
+    const cits = a.citations.map(c => `<div class="cit ${c.verified ? 'ok' : 'bad'}">
+        <a href="${fileUrl(c.doc, c.page)}" target="_blank">${esc(c.doc)} · p. ${c.page}</a>
+        <span class="tag ${c.verified ? 'ok-t' : 'bad-t'}">${c.verified ? '✓ quote verified' : '⚠ quote not found verbatim'}</span>
+        <div>“${esc(c.quote)}”</div></div>`).join('');
+    const ret = a.retrieved.map(x => `<li>${esc(x.doc)} · p. ${x.page} — score ${x.score}</li>`).join('');
+    $('out').innerHTML = `<p class="answer ${a.answerable ? '' : 'refused'}">${esc(a.answer)}</p>${cits}
+      <details><summary>Retrieved passages (${((performance.now() - t0) / 1000).toFixed(1)} s)</summary><ul class="muted">${ret}</ul></details>`;
+  } catch (e) { $('out').innerHTML = `<span class="err">Error: ${esc(e.message)}</span>`; }
+  $('ask').disabled = false;
+}
+
+$('ask').onclick = ask; $('q').onkeydown = e => { if (e.key === 'Enter') ask(); };
+$('up').onclick = async () => {
+  const f = $('file').files[0]; if (!f) return;
+  $('up').disabled = true; $('upmsg').textContent = 'Indexing…';
+  const fd = new FormData(); fd.append('file', f);
+  try { const r = await fetch('/api/documents', {method:'POST', body: fd}); const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.status);
+    $('upmsg').textContent = `Indexed ${j.doc} (${j.chunks} chunks)`; loadDocs();
+  } catch (e) { $('upmsg').textContent = 'Error: ' + e.message; }
+  $('up').disabled = false;
+};
+fetch('/api/health').then(r => r.json()).then(h => $('model').textContent = `Model: ${h.model} · embeddings: ${h.embeddings}`);
+loadDocs();
+</script>
+</body>
+</html>
