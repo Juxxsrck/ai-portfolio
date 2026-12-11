@@ -1,0 +1,17 @@
+id,text,category,urgency
+1,"Me cobraron dos veces el pedido #4821, necesito que me devuelvan uno de los cobros YA",billing,critical
+2,"Hola, ¿tienen envíos a Medellín y cuánto tardan?",shipping,low
+3,"I can't log in, it says my password is wrong but I just reset it. I need access for a client meeting today.",account,high
+4,"La app se cierra cada vez que intento pagar con PSE. Llevo toda la mañana intentando.",technical,high
+5,"Quisiera cambiar la talla de la camiseta que pedí ayer, de M a L.",other,medium
+6,"Someone changed my account email and I didn't do it. Please lock my account.",account,critical
+7,"Mi pedido dice entregado pero nunca llegó, ya pasaron 8 días.",shipping,high
+8,"¿Hacen descuentos por compras al por mayor? Somos una tienda en Tunja.",sales,low
+9,"Your website has been down for an hour, I can't access my dashboard at all.",technical,critical
+10,"Me encanta la nueva versión de la app, solo sugiero un modo oscuro.",other,low
+11,"La factura electrónica salió con el NIT equivocado, la necesito corregida para el cierre contable.",billing,medium
+12,"If I don't get my refund this week I'm contacting my lawyer.",billing,critical
+13,"How do I export my order history to Excel?",technical,low
+14,"Quiero cancelar mi suscripción mensual a partir del próximo mes.",account,medium
+15,"The tracking number you sent me doesn't work on the carrier's site.",shipping,medium
+16,"Necesito una cotización para 200 unidades con entrega en enero.",sales,medium

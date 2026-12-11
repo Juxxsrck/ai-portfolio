@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Ticket Triage</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e3e0; --accent:#2f5bea;
+          --crit:#c62828; --high:#e65100; --med:#b28704; --low:#2e7d32; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1e1e21; --ink:#ececee; --muted:#9a9aa0; --line:#2e2e33; --accent:#7b9bff; } }
+  * { box-sizing:border-box } body { margin:0; font:15px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink) }
+  main { max-width:860px; margin:0 auto; padding:32px 16px }
+  h1 { margin:0 0 4px; font-size:24px } .sub { color:var(--muted); margin:0 0 24px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px }
+  textarea { width:100%; min-height:120px; padding:12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; font:inherit; resize:vertical }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:10px 18px; font:inherit; font-weight:600; cursor:pointer }
+  button:disabled { opacity:.5; cursor:wait } .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px }
+  .chip { font-size:12px; padding:4px 10px; border-radius:99px; border:1px solid var(--line); cursor:pointer; background:transparent; color:var(--ink); font-weight:400 }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px }
+  .b { padding:4px 10px; border-radius:6px; font-size:13px; font-weight:600; background:var(--bg); border:1px solid var(--line) }
+  .critical{color:var(--crit)} .high{color:var(--high)} .medium{color:var(--med)} .low{color:var(--low)}
+  dt { color:var(--muted); font-size:13px; margin-top:10px } dd { margin:2px 0 0 } .err { color:var(--crit) }
+  .muted { color:var(--muted); font-size:13px }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Ticket Triage</h1>
+  <p class="sub">Paste a support ticket. The model classifies category, urgency and sentiment, flags if a human is needed and drafts a first reply. <span id="model" class="muted"></span></p>
+
+  <div class="card">
+    <textarea id="text" placeholder="e.g. Me cobraron dos veces el pedido #4821..."></textarea>
+    <div class="row">
+      <button id="go">Triage</button>
+      <span class="muted">Try:</span>
+      <button class="chip" data-t="Me cobraron dos veces el pedido #4821, necesito que me devuelvan uno de los cobros YA">double charge</button>
+      <button class="chip" data-t="Someone changed my account email and I didn't do it. Please lock my account.">account takeover</button>
+      <button class="chip" data-t="¿Hacen descuentos por compras al por mayor? Somos una tienda en Tunja.">wholesale question</button>
+    </div>
+  </div>
+
+  <div class="card" id="out" hidden></div>
+
+  <div class="card">
+    <strong>Batch mode</strong>
+    <p class="muted">Upload a CSV with a <code>text</code> column and download it with the triage columns added.</p>
+    <div class="row"><input type="file" id="csv" accept=".csv"><button id="batch">Process CSV</button></div>
+    <p id="bmsg" class="muted"></p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('/api/health').then(r => r.json()).then(d => $('model').textContent = `Model: ${d.model}`).catch(() => {});
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => { $('text').value = c.dataset.t; });
+
+$('go').onclick = async () => {
+  const text = $('text').value.trim(); if (!text) return;
+  $('go').disabled = true; const out = $('out'); out.hidden = false; out.innerHTML = '<span class="muted">Thinking…</span>';
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/triage', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+    const d = await r.json(); if (!r.ok) throw new Error(d.detail ? JSON.stringify(d.detail) : r.status);
+    out.innerHTML = `<div class="badges">
+        <span class="b">${esc(d.category)}</span><span class="b ${esc(d.urgency)}">${esc(d.urgency)}</span>
+        <span class="b">${esc(d.sentiment)}</span><span class="b">${esc(d.language)}</span>
+        ${d.needs_human ? '<span class="b critical">needs human</span>' : ''}</div>
+      <dl><dt>Summary</dt><dd>${esc(d.summary)}</dd><dt>Suggested reply</dt><dd>${esc(d.suggested_reply)}</dd></dl>
+      <p class="muted">${((performance.now()-t0)/1000).toFixed(1)}s</p>`;
+  } catch (e) { out.innerHTML = `<span class="err">Error: ${esc(e.message)}</span>`; }
+  $('go').disabled = false;
+};
+
+$('batch').onclick = async () => {
+  const f = $('csv').files[0]; if (!f) return;
+  $('batch').disabled = true; $('bmsg').textContent = 'Processing… (a few seconds per row)';
+  try {
+    const fd = new FormData(); fd.append('file', f);
+    const r = await fetch('/api/triage/batch', {method:'POST', body: fd});
+    if (!r.ok) throw new Error((await r.json()).detail);
+    const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(await r.blob()), download: 'triaged.csv'});
+    a.click(); $('bmsg').textContent = 'Done.';
+  } catch (e) { $('bmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $('batch').disabled = false;
+};
+</script>
+</body>
+</html>
